@@ -9,6 +9,7 @@ import { TransitionActions } from "@/components/transitions";
 import { Timeline } from "@/components/timeline";
 import { CommentThread } from "@/components/comments";
 import { RaiseConcern } from "@/components/raise-flag";
+import { AddDocuments, RemoveDocument } from "@/components/add-documents";
 
 export default async function RequestDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -42,9 +43,18 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
   // Linked through the API rather than to a signed URL minted here: the signature
   // is short-lived, and a page left open for twenty minutes would hand the reader a
   // dead link to a file that is perfectly fine. See `attachments/[id]/url`.
-  const receipts = req.attachments
-    .filter((a) => a.storageKey)
-    .map((a) => ({ id: a.id, name: a.fileName ?? "receipt" }));
+  const files = req.attachments
+    .filter((a) => a.storageKey && a.storageKey !== "pending")
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const canAddDocuments = can(user, "reimbursement.document.add", resource);
+  // Anything not from the claimant was filed later by Finance, and says so.
+  const toLink = (fallback: string) => (a: (typeof files)[number]) => ({
+    id: a.id, name: a.fileName ?? fallback,
+    addedLater: a.uploadedBy !== req.submitterId,
+    removable: canAddDocuments && a.uploadedBy === user.id,
+  });
+  const receipts = files.filter((a) => a.purpose !== "CLAIM_PAYMENT_PROOF").map(toLink("receipt"));
+  const paymentProofs = files.filter((a) => a.purpose === "CLAIM_PAYMENT_PROOF").map(toLink("payment proof"));
 
   return (
     <div className="max-w-3xl">
@@ -98,25 +108,35 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
         </Card>
       )}
 
-      {receipts.length > 0 && (
+      {(receipts.length > 0 || canAddDocuments) && (
         <Card className="mt-4">
           <h2 className="font-display text-sm">Receipts</h2>
-          <ul className="mt-2 space-y-1 text-sm">
-            {receipts.map((r) => (
-              <li key={r.id}>
-                <a
-                  href={`/api/v1/attachments/${r.id}/url?redirect=1`}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: "var(--yg-accent)" }}
-                >
-                  {r.name}
-                </a>
-              </li>
-            ))}
-          </ul>
+          {receipts.length > 0
+            ? <FileLinks files={receipts} />
+            : <p className="mt-2 text-sm text-text-soft">No bill was attached to this claim.</p>}
           <p className="mt-2 text-xs text-text-muted">
             Receipts are kept for the life of the fest. Each open is checked and logged.
+          </p>
+          {canAddDocuments && (
+            <AddDocuments
+              endpoint={`/api/v1/reimbursements/${req.id}/documents`}
+              kinds={[
+                { value: "RECEIPT", label: "Bill or receipt" },
+                { value: "INVOICE", label: "Invoice" },
+                { value: "CLAIM_PAYMENT_PROOF", label: "Proof of payment (UPI screenshot, card slip)" },
+              ]}
+              hint="A bill or payment screenshot the claimant sent afterwards. It is filed under your name."
+            />
+          )}
+        </Card>
+      )}
+
+      {paymentProofs.length > 0 && (
+        <Card className="mt-4">
+          <h2 className="font-display text-sm">Proof of payment</h2>
+          <FileLinks files={paymentProofs} />
+          <p className="mt-2 text-xs text-text-muted">
+            What shows the claimant paid — a UPI screenshot, card slip or statement.
           </p>
         </Card>
       )}
@@ -136,6 +156,29 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
 
       <CommentThread entityType="REIMBURSEMENT" entityId={req.id} comments={req.comments} />
     </div>
+  );
+}
+
+function FileLinks({ files }: {
+  files: { id: string; name: string; addedLater?: boolean; removable?: boolean }[];
+}) {
+  return (
+    <ul className="mt-2 space-y-1 text-sm">
+      {files.map((f) => (
+        <li key={f.id} className="flex flex-wrap items-center gap-x-2">
+          <a
+            href={`/api/v1/attachments/${f.id}/url?redirect=1`}
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: "var(--yg-accent)" }}
+          >
+            {f.name}
+          </a>
+          {f.addedLater && <span className="text-xs text-text-muted">added by Finance</span>}
+          {f.removable && <RemoveDocument id={f.id} name={f.name} from="this claim" />}
+        </li>
+      ))}
+    </ul>
   );
 }
 

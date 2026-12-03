@@ -19,7 +19,8 @@ import { attachments } from "@/db/schema";
 import type { SessionUser } from "@/lib/session";
 import { dropFests } from "@/lib/test-support";
 import { completeUpload, createLink, removeAttachment } from "@/lib/services/attachments";
-import { createReimbursement, transitionReimbursement } from "@/lib/services/reimbursements";
+import { createReimbursement, getReimbursementDetail, transitionReimbursement } from "@/lib/services/reimbursements";
+import { addReimbursementDocuments } from "@/lib/services/documents";
 import { rupeesToPaise as R } from "@/lib/money";
 
 const PREFIX = "froz-";
@@ -43,13 +44,21 @@ async function receipt(actor: SessionUser, boundTo?: string): Promise<string> {
     returning id`)).id;
 }
 
+/** Proof the claimant paid, which every new claim needs alongside its receipt (7.2). */
+async function proof(actor: SessionUser): Promise<string> {
+  return (await one<{ id: string }>(sql`
+    insert into attachments (fest_id, purpose, kind, storage_key, file_name, mime_type, size_bytes, uploaded_by)
+    values (${festId}, 'CLAIM_PAYMENT_PROOF', 'FILE', ${"k/" + Math.random()}, 'upi.png', 'image/png', 1024, ${actor.id})
+    returning id`)).id;
+}
+
 const claim = async (actor: SessionUser) =>
   createReimbursement(actor, {
     lineItemId, expenseTypeId,
     description: "Cables and gaffer tape for the main stage",
     amountPaise: R(1200), transactionOn: "2026-11-20",
     payeeName: "Ravi", payeeUpiId: "ravi@upi",
-    attachmentIds: [await receipt(actor)], submit: true,
+    attachmentIds: [await receipt(actor)], paymentProofIds: [await proof(actor)], submit: true,
   });
 
 const addLink = (actor: SessionUser, entityId: string) =>
@@ -102,7 +111,7 @@ test("a draft is yours to change, in both directions", async () => {
     description: "Cables and gaffer tape for the main stage",
     amountPaise: R(1200), transactionOn: "2026-11-20",
     payeeName: "Ravi", payeeUpiId: "ravi@upi",
-    attachmentIds: [await receipt(member)], submit: false,
+    attachmentIds: [await receipt(member)], paymentProofIds: [await proof(member)], submit: false,
   });
   const extra = await addLink(member, req.id);
   await expect(removeAttachment(member, extra.id)).resolves.toBeTruthy();
@@ -183,7 +192,7 @@ test("an upload started before submission does not bind after it", async () => {
     description: "Cables and gaffer tape for the main stage",
     amountPaise: R(1200), transactionOn: "2026-11-20",
     payeeName: "Ravi", payeeUpiId: "ravi@upi",
-    attachmentIds: [await receipt(member)], submit: false,
+    attachmentIds: [await receipt(member)], paymentProofIds: [await proof(member)], submit: false,
   });
   const inFlight = await receipt(member, req.id);
   await transitionReimbursement(member, req.id, "SUBMIT");
@@ -209,4 +218,64 @@ test("a reviewer cannot add evidence to somebody's claim either", async () => {
   const req = await claim(member);
   // Not the submitter, so this is the "not yours" refusal rather than "too late".
   await expect(addLink(finance, req.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+/* ------------------------------------------ Finance filing what was forgotten */
+
+/**
+ * The one way past the freeze. A claimant who forgot the bill sends it on
+ * WhatsApp; Finance files it on the claim, under Finance's own name and on the
+ * timeline, so the record says it arrived late and from whom.
+ */
+test("Finance can file a forgotten bill on a claim already submitted, even a full one", async () => {
+  const req = await claim(member);
+  // Fill it to the claimant's own limit first: five files already on it.
+  for (let i = 0; i < 4; i++) await receipt(member, req.id);
+
+  const bill = await receipt(finance);
+  const upi = await receipt(finance);
+  await addReimbursementDocuments(finance, req.id, { attachmentIds: [bill], kind: "RECEIPT" });
+  await addReimbursementDocuments(finance, req.id, { attachmentIds: [upi], kind: "CLAIM_PAYMENT_PROOF" });
+
+  const [b] = await db.select().from(attachments).where(eq(attachments.id, bill));
+  const [u] = await db.select().from(attachments).where(eq(attachments.id, upi));
+  expect(b).toMatchObject({ entityId: req.id, purpose: "RECEIPT", uploadedBy: finance.id });
+  expect(u).toMatchObject({ entityId: req.id, purpose: "CLAIM_PAYMENT_PROOF" });
+
+  const detail = await getReimbursementDetail(finance, req.id);
+  expect(detail.timeline.filter((e) => e.action === "reimbursement.document.add")).toHaveLength(2);
+  expect(detail.timeline.some((e) => e.reason?.includes("(proof of payment)"))).toBe(true);
+});
+
+test("still possible once the claim is paid", async () => {
+  const req = await claim(member);
+  await transitionReimbursement(techHod, req.id, "ENDORSE");
+  await transitionReimbursement(finance, req.id, "APPROVE");
+  await transitionReimbursement(mgmt, req.id, "RECORD_PAYMENT", {
+    payment_reference: "UTR-1", paid_at: "2026-11-25",
+  });
+
+  const bill = await receipt(finance);
+  await expect(addReimbursementDocuments(finance, req.id, { attachmentIds: [bill], kind: "INVOICE" }))
+    .resolves.toEqual({ added: 1 });
+});
+
+test("nobody but Finance files on a submitted claim — not the claimant, not their HOD", async () => {
+  const req = await claim(member);
+  for (const actor of [member, techHod, mgmt]) {
+    const f = await receipt(actor);
+    await expect(addReimbursementDocuments(actor, req.id, { attachmentIds: [f], kind: "RECEIPT" }))
+      .rejects.toMatchObject({ code: "FORBIDDEN" });
+  }
+});
+
+test("Finance can take back what it filed, but never the claimant's own receipt", async () => {
+  const req = await claim(member);
+  const bill = await receipt(finance);
+  await addReimbursementDocuments(finance, req.id, { attachmentIds: [bill], kind: "RECEIPT" });
+
+  await expect(removeAttachment(finance, bill)).resolves.toBeTruthy();
+  const claimants = (await db.select().from(attachments).where(eq(attachments.entityId, req.id)))
+    .find((a) => a.uploadedBy === member.id)!;
+  await expect(removeAttachment(finance, claimants.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
