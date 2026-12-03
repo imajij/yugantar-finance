@@ -77,6 +77,12 @@ const MATRIX: [Action, Resource, Actor[]][] = [
   // A vendor's own papers carry its bank account, so they follow the bank details.
   ["vendor.document.view", { festId: FEST }, [finance, mgmt]],
   ["vendor.document.manage", { festId: FEST }, [finance]],
+  // Finance filing a bill the claimant forgot: on a submitted claim, never on a
+  // draft, never on Finance's own (Management reviews that one).
+  ["reimbursement.document.add", { ...techResource, status: "SUBMITTED" }, [finance]],
+  ["reimbursement.document.add", { ...techResource, status: "PAID" }, [finance]],
+  ["reimbursement.document.add", { ...techResource, status: "DRAFT" }, []],
+  ["reimbursement.document.add", { ...techResource, submitterId: finance.id, status: "SUBMITTED" }, []],
   ["user.manage", { festId: FEST }, [finance]],
   ["expenseType.manage", { festId: FEST }, [finance]],
   ["flag.view", techResource, [hod, finance, superAdmin]],
@@ -189,7 +195,7 @@ describe("department scoping", () => {
       "reimbursement.approve", "reimbursement.endorse", "reimbursement.recordPayment",
       "reimbursement.hold", "fest.manage", "user.manage", "income.manage", "flag.resolve",
       "lineItem.markReviewed", "vendorRequest.approve", "department.manage",
-      "vendor.bankDetails.view", "vendor.document.view",
+      "vendor.bankDetails.view", "vendor.document.view", "reimbursement.document.add",
     ] as const) {
       expect(can(superAdmin, action, techResource), action).toBe(false);
     }

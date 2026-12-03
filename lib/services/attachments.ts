@@ -81,6 +81,12 @@ async function assertCanRemove(actor: SessionUser, row: AttachmentRow): Promise<
     if (can(actor, "lineItem.document.manage", resource)) return;
   }
   if (row.entityType === "VENDOR" && can(actor, "vendor.document.manage", { festId: actor.festId })) return;
+  // What Finance filed on a claim after it went in, Finance may take back — the
+  // same gate as adding it, and only its own uploads, never the claimant's.
+  if (row.entityType === "REIMBURSEMENT" && row.entityId && row.uploadedBy === actor.id) {
+    const resource = await resolveEntity(actor.festId, "REIMBURSEMENT", row.entityId);
+    if (can(actor, "reimbursement.document.add", resource)) return;
+  }
 
   if (row.uploadedBy !== actor.id) {
     throw new ApiError("FORBIDDEN", "Only the person who uploaded a file can remove it");
@@ -352,10 +358,11 @@ export async function removeAttachment(actor: SessionUser, id: string) {
  */
 export async function bindAttachments(
   tx: Tx, actor: Pick<SessionUser, "id" | "festId">, ids: string[], type: EntityType, entityId: string,
+  opts: { max?: number } = {},
 ): Promise<number> {
   if (ids.length === 0) return 0;
 
-  const max = MAX_PER_ENTITY[type];
+  const max = opts.max ?? MAX_PER_ENTITY[type];
   const [{ existing }] = (await tx.execute(sql`
     select count(*)::int as existing from attachments
      where entity_type = ${type} and entity_id = ${entityId} and removed_at is null

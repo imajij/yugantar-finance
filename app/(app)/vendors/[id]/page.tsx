@@ -6,7 +6,7 @@ import { departments, vendorRequests, vendors } from "@/db/schema";
 import { getSession } from "@/lib/session";
 import { can } from "@/lib/authz";
 import { redactVendor, vendorExposure } from "@/lib/services/vendors";
-import { listVendorDocuments } from "@/lib/services/vendor-documents";
+import { listVendorDocuments } from "@/lib/services/documents";
 import { AddDocuments, RemoveDocument } from "@/components/add-documents";
 import { Amount, Card, Empty, PageTitle, StateChip } from "@/components/ui";
 import { VendorAdmin } from "./edit";

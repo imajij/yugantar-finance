@@ -15,7 +15,7 @@ import {
 } from "@/lib/services/vendors";
 import { lineItemTotals } from "@/lib/queries/budget";
 import { departmentsForExpenses, expensesAddedForOthers } from "@/lib/queries/department-expenses";
-import { addVendorDocuments, addVendorRequestDocuments, listVendorDocuments } from "@/lib/services/vendor-documents";
+import { addVendorDocuments, addVendorRequestDocuments, listVendorDocuments } from "@/lib/services/documents";
 import { attachmentUrl as urlFor, removeAttachment as removeFile } from "@/lib/services/attachments";
 import type { SessionUser } from "@/lib/session";
 

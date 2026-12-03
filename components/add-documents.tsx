@@ -88,8 +88,8 @@ export function AddDocuments({
   );
 }
 
-/** Removing a document — the vendor's own papers, which Finance keeps current. */
-export function RemoveDocument({ id, name }: { id: string; name: string }) {
+/** Removing a document — a vendor's own papers, or what Finance filed on a claim. */
+export function RemoveDocument({ id, name, from = "this vendor" }: { id: string; name: string; from?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -122,7 +122,7 @@ export function RemoveDocument({ id, name }: { id: string; name: string }) {
       <ConfirmWithReason
         open={open}
         title="Remove this document?"
-        consequence={<>{name} comes off this vendor. The removal is recorded in the audit log.</>}
+        consequence={<>{name} comes off {from}. The removal is recorded in the audit log.</>}
         confirmLabel="Remove"
         cancelLabel="Keep it"
         tone="destructive"

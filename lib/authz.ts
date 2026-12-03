@@ -80,6 +80,7 @@ export type Action =
   | "vendorRequest.approve" | "vendorRequest.confirmDelivery" | "vendorRequest.recordPayment"
   | "expense.forAnyDepartment"
   | "vendorRequest.document.add" | "vendor.document.view" | "vendor.document.manage"
+  | "reimbursement.document.add"
   | "income.manage"
   // writes — everything else
   | "ticket.create" | "ticket.triage" | "ticket.work" | "ticket.close" | "ticket.plan"
@@ -366,6 +367,16 @@ export function can(actor: Actor, action: Action, resource: Resource = {}): bool
        * request's timeline, so a reviewer can see the set grew.
        */
       return finance || (hod && own) || resource.submitterId === actor.id;
+
+    case "reimbursement.document.add":
+      /*
+       * Finance filing a bill or payment proof the claimant forgot, sent over
+       * WhatsApp after the claim went in. Finance only, on someone else's claim
+       * once it has been submitted: a draft is still the claimant's to fill, and a
+       * Finance member's own claim is reviewed by Management, so its evidence stays
+       * as handed over. Each addition goes on the claim's timeline.
+       */
+      return finance && resource.submitterId !== actor.id && resource.status !== "DRAFT";
 
     case "vendor.document.view":
       // A vendor's own papers — MoU, invoices, GST and bank proof — carry its bank

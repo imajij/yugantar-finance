@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseBody, route } from "@/lib/api";
-import { addVendorDocuments, listVendorDocuments, VENDOR_DOCUMENT_KINDS } from "@/lib/services/vendor-documents";
+import { addVendorDocuments, listVendorDocuments, VENDOR_DOCUMENT_KINDS } from "@/lib/services/documents";
 
 /** 20.7 — a vendor's own papers. Seen by those who see its bank details. */
 export const GET = route<{ id: string }>(async ({ user, params }) => listVendorDocuments(user, params.id));

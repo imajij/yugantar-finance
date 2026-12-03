@@ -221,6 +221,8 @@ Allocations and line items can be revised at any time (see 7.5); every change is
 | Payee name | ✓ | Defaults to the submitter. |
 | Payee UPI ID | ✓ | Defaults from the user profile; validated against `^[\w.\-]{2,}@[a-zA-Z]{2,}$`. |
 
+**Late evidence.** A claimant who forgot a bill or proof of payment sends it to Finance afterwards. The Finance HOD files it on the claim in any state after DRAFT (except on Finance's own claim) as a bill, invoice or proof of payment, up to 15 files on the claim in all. It is filed under Finance's name, marked "added by Finance" on the claim and recorded on its timeline. Finance may remove what it filed; the claimant's own files stay fixed.
+
 **States**
 
 | State | Meaning | Editable by submitter? |
@@ -1484,6 +1486,7 @@ One department (Tech, allocated ₹1,00,000) with one line item (Sound, planned 
 | GET | `/reimbursements/{id}` | as list | Full record (20.1) |
 | PATCH | `/reimbursements/{id}` | submitter, in DRAFT / SENT_BACK | Any field; bumps `version`; old attachments stay, removed ones soft-removed |
 | POST | `/reimbursements/{id}/transitions` | see table below | State change |
+| POST | `/reimbursements/{id}/documents` | F (not own claim, not DRAFT) | `attachment_ids[]`, `kind: RECEIPT | INVOICE | CLAIM_PAYMENT_PROOF`. Files a bill or proof the claimant sent late, audited on the claim's timeline (7.2) |
 | POST | `/reimbursements/bulk-approve` | F | `{ ids[] }` → approves those without open High flags; returns per-id result |
 
 Transition actions (7.2):

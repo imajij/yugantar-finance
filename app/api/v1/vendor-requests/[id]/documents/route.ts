@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseBody, route } from "@/lib/api";
-import { addVendorRequestDocuments, VENDOR_REQUEST_DOCUMENT_KINDS } from "@/lib/services/vendor-documents";
+import { addVendorRequestDocuments, VENDOR_REQUEST_DOCUMENT_KINDS } from "@/lib/services/documents";
 
 const schema = z.object({
   attachment_ids: z.array(z.uuid()).min(1).max(10),
